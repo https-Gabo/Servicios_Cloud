@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  # Base de datos
+  mongodb:
+    image: mongo:latest
+    container_name: signbridge-db
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - signbridge-network
+
+  # API Backend
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: signbridge-api
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - MONGODB_URI=mongodb://mongodb:27017/signbridge
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - JWT_SECRET=${JWT_SECRET}
+    volumes:
+      - ./apps/api:/app/apps/api
+      - ./packages/sign-engine:/app/packages/sign-engine
+      - /app/node_modules # Evita que los node_modules del host sobrescriban los del contenedor
+    depends_on:
+      - mongodb
+    command: npm run dev --workspace=apps/api
+    networks:
+      - signbridge-network
+
+  # Frontend Web
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        - VITE_SERVER_URL=http://localhost:3001
+    container_name: signbridge-web
+    ports:
+      - "5173:5173" # Puerto por defecto de Vite
+    volumes:
+      - ./apps/web:/app/apps/web
+      - ./packages/sign-engine:/app/packages/sign-engine
+      - /app/node_modules
+    environment:
+      - VITE_SERVER_URL=http://localhost:3001
+    # Sobrescribimos para modo desarrollo con hot-reload
+    # En producción se usaría la imagen de Nginx por defecto del Dockerfile
+    command: npm run dev --workspace=apps/web -- --host 0.0.0.0
+    networks:
+      - signbridge-network
+
+networks:
+  signbridge-network:
+    driver: bridge
+
+volumes:
+  mongodb_data:
